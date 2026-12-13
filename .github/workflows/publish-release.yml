@@ -64,7 +64,7 @@ jobs:
           ( cd dist && sha256sum -c SHA256SUMS.txt )
           cat dist/BUILD_INFO.txt
 
-      - name: Create the GitHub Release
+      - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -73,10 +73,21 @@ jobs:
         run: |
           set -euo pipefail
           [ -f "$NOTES_FILE" ] || { echo "::error::notes file not found: $NOTES_FILE"; exit 1; }
-          gh release create "$TAG" \
-            dist/*.apk dist/SHA256SUMS.txt dist/BUILD_INFO.txt \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$TITLE" \
-            --notes-file "$NOTES_FILE"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG exists — attaching the built APK and refreshing the notes"
+            gh release upload "$TAG" \
+              dist/*.apk dist/SHA256SUMS.txt dist/BUILD_INFO.txt \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" \
+              dist/*.apk dist/SHA256SUMS.txt dist/BUILD_INFO.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE"
+          fi
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets \
             --jq '{url, assets: [.assets[] | {name, size}]}'
